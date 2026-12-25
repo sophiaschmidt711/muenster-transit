@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeftRight, BusFront, CalendarDays, LocateFixed, Map as MapIcon, Navigation, RefreshCw, Search, Star } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, BusFront, CalendarDays, LocateFixed, Map as MapIcon, Navigation, RefreshCw, Search, Star } from "lucide-react";
 import MapView, { type TripSelection } from "./MapView";
 import PlannerView from "./PlannerView";
 
@@ -23,7 +23,9 @@ function km(a: [number, number], b: [number, number]) { const r = 6371, rad = (v
 function groupStops(features: StopFeature[]): Stop[] { const grouped = new globalThis.Map<string, Stop>(); for (const feature of features) { const name = feature.properties?.lbez, nr = feature.properties?.nr; if (!name || nr == null) continue; if (!grouped.has(name)) grouped.set(name, { name, parts: [], coordinates: [] }); const stop = grouped.get(name)!; stop.parts.push({ nr }); if (feature.geometry?.coordinates) stop.coordinates.push(feature.geometry.coordinates); } return [...grouped.values()].sort((a, b) => a.name.localeCompare(b.name, "de")); }
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>("now");
+  type Screen = { tab: Tab; trip: TripSelection | null; scroll: number; stop: string };
+  const [screens, setScreens] = useState<Screen[]>([{tab:"now",trip:null,scroll:0,stop:""}]);
+  const {tab, trip:selectedTrip} = screens[screens.length-1];
   const [planMode, setPlanMode] = useState<"route" | "board">("route");
   const [planFrom, setPlanFrom] = useState("Mein Standort");
   const [stops, setStops] = useState<Stop[]>([]);
@@ -35,7 +37,23 @@ export default function App() {
   const [error, setError] = useState("");
   const [distance, setDistance] = useState<number | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
-  const [selectedTrip, setSelectedTrip] = useState<TripSelection | null>(null);
+  const setTab = useCallback((next:Tab, trip:TripSelection|null=null) => {
+    const scroll=window.scrollY;
+    setScreens(prev=>{
+      const current=prev[prev.length-1];
+      if(current.tab===next && current.trip?.id===trip?.id)return prev;
+      if(next==="now" && !trip)return [{tab:next,trip,scroll:0,stop:selectedName}];
+      return [...prev.slice(0,-1).slice(-18),{...current,scroll,stop:selectedName},{tab:next,trip,scroll:0,stop:selectedName}];
+    });
+    window.scrollTo(0,0);
+  },[selectedName]);
+  function goBack(){
+    const previous=screens[screens.length-2];
+    if(!previous)return;
+    if(previous.stop && previous.stop!==selectedName){setSelectedName(previous.stop);setDistance(null);}
+    setScreens(screens.slice(0,-1));
+    requestAnimationFrame(()=>window.scrollTo(0,previous.scroll));
+  }
   const selected = stops.find((stop) => stop.name === selectedName) || stops[0];
 
   const matches = useMemo(() => { const q = normalize(query.trim()); if (!q) return []; return stops.map((stop) => ({ stop, name: normalize(cleanName(stop.name)) })).filter(({ name }) => name.includes(q)).sort((a, b) => Number(!a.name.startsWith(q)) - Number(!b.name.startsWith(q))).slice(0, 7).map(({ stop }) => stop); }, [query, stops]);
@@ -54,13 +72,19 @@ export default function App() {
   useEffect(() => { if (!selected) return; localStorage.setItem("mt-selected-stop", selected.name); loadDepartures(selected); const timer = window.setInterval(() => loadDepartures(selected), 20000); return () => window.clearInterval(timer); }, [selected?.name, loadDepartures]);
 
   const chooseStop = useCallback((stop: Stop) => { setSelectedName(stop.name); setQuery(""); setDistance(null); }, []);
-  const chooseStopFromMap = useCallback((name: string) => { setSelectedName(name); setTab("now"); setDistance(null); }, []);
-  const chooseTrip = useCallback((trip: TripSelection) => { setSelectedTrip(trip); setTab("map"); }, []);
-  const clearTrip = useCallback(() => setSelectedTrip(null), []);
+  const chooseStopFromMap = useCallback((name: string) => { setSelectedName(name); setTab("now"); setDistance(null); }, [setTab]);
+  const chooseTrip = useCallback((trip: TripSelection) => { setTab("map",trip); }, [setTab]);
+  const clearTrip = useCallback(() => setScreens(prev=>{
+    if(prev[prev.length-2]?.tab==="map")return prev.slice(0,-1);
+    return [...prev.slice(0,-1),{...prev[prev.length-1],trip:null}];
+  }), []);
   function openDeparture(d: Departure) { const id = String(d.fahrtbezeichner || ""); if (id) chooseTrip({ id, line: String(d.linientext || "Bus"), direction: d.richtungstext || "Richtung unbekannt" }); }
   function findNearest() { if (!navigator.geolocation || !stops.length) return; navigator.geolocation.getCurrentPosition(({ coords }) => { const here: [number, number] = [coords.longitude, coords.latitude]; const ranked = stops.map((stop) => ({ stop, distance: Math.min(...stop.coordinates.map((point) => km(here, point))) })).filter((item) => Number.isFinite(item.distance)).sort((a, b) => a.distance - b.distance); if (ranked[0]) { setSelectedName(ranked[0].stop.name); setDistance(ranked[0].distance); setQuery(""); } }, () => setError("Standort nicht freigegeben."), { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }); }
 
   return <div className="shell">
+    {screens.length>1 && <div style={{maxWidth:tab==="map"?720:520,margin:"0 auto",padding:"max(12px,env(safe-area-inset-top)) 16px 0"}}>
+      <button type="button" onClick={goBack} style={{display:"inline-flex",alignItems:"center",gap:6,minHeight:44,padding:"0 14px",border:0,borderRadius:22,background:"#fff",color:"#5844ca",fontWeight:750,fontSize:15,cursor:"pointer"}}><ArrowLeft size={19} aria-hidden="true"/>Zurück</button>
+    </div>}
     {tab === "now" && <main className="app">
       <header className="topbar"><div><p className="eyebrow">Münster · live</p><h1>Wohin geht’s?</h1></div><button className="round" onClick={() => selected && loadDepartures(selected)} aria-label="Aktualisieren"><RefreshCw size={20}/></button></header>
       <div className="searchwrap"><div className="search"><Search size={20}/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Haltestelle suchen" autoComplete="off"/></div>{query && <div className="suggestions">{matches.length ? matches.map((stop) => <button key={stop.name} onClick={() => chooseStop(stop)}><strong>{cleanName(stop.name)}</strong><small>{stop.parts.length > 1 ? `${stop.parts.length} Steige` : ""}</small></button>) : <div className="empty">Keine Haltestelle gefunden</div>}</div>}</div>
@@ -70,8 +94,8 @@ export default function App() {
       <div className="departures">{(loadingStops || loadingDepartures) && !departures.length && <div className="message">Live-Abfahrten werden geladen …</div>}{error && !departures.length && <div className="message error">{error}</div>}{!loadingDepartures && !error && !departures.length && <div className="message">In den nächsten zwei Stunden ist keine Abfahrt gemeldet.</div>}{departures.map((d, index) => { const timestamp = departureTime(d), delay = Math.round(Number(d.delay || 0) / 60), line = String(d.linientext || "Bus"); return <button className="departure" onClick={() => openDeparture(d)} key={`${d.fahrtbezeichner}-${d.sequenz}-${index}`}><span className="line" style={{ background: lineColor(line) }}>{line}</span><span className="copy"><strong>{d.richtungstext || "Richtung unbekannt"}</strong><span className={`meta ${delay > 0 ? "late" : delay < 0 ? "early" : ""}`}>{delay > 0 ? `+${delay} Min. später` : delay < 0 ? `${Math.abs(delay)} Min. früher` : "pünktlich"} · {clock(timestamp)}</span></span><span className="mins"><strong>{minutesUntil(timestamp)}</strong><small>min</small></span></button>; })}</div><p className="updated">{updatedAt ? `Stand ${updatedAt.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} · automatisch alle 20 Sekunden` : "Live-Daten der Stadtwerke Münster"}</p></section>
 
     </main>}
-    {tab === "map" && <main className="mapApp"><MapView stops={stops} selectedTrip={selectedTrip} onSelectStop={chooseStopFromMap} onSelectTrip={chooseTrip} onClearTrip={clearTrip}/></main>}
-    {tab === "plan" && <PlannerView key={planMode+planFrom} initialFrom={planFrom} initialMode={planMode} stops={stops}/>}
+    {tab === "map" && <main className="mapApp" style={{paddingTop:12}}><MapView stops={stops} selectedTrip={selectedTrip} onSelectStop={chooseStopFromMap} onSelectTrip={chooseTrip} onClearTrip={clearTrip}/></main>}
+    {screens.some(s=>s.tab==="plan") && <div hidden={tab!=="plan"}><PlannerView key={planMode+planFrom} initialFrom={planFrom} initialMode={planMode} stops={stops}/></div>}
     <nav><button className={tab === "now" ? "active" : ""} onClick={() => setTab("now")}><BusFront size={20}/><span>Jetzt</span></button><button className={tab === "map" ? "active" : ""} onClick={() => setTab("map")}><MapIcon size={20}/><span>Karte</span></button><button className={tab === "plan" ? "active" : ""} onClick={() => {if(tab!=="plan"){setPlanFrom(selected?.name || "Mein Standort");setPlanMode("route");setTab("plan");}}}><ArrowLeftRight size={20}/><span>Planen</span></button></nav>
   </div>;
 }
