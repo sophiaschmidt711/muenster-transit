@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeftRight, BusFront, LocateFixed, Map as MapIcon, Navigation, RefreshCw, Search, Star } from "lucide-react";
+import { ArrowLeftRight, BusFront, CalendarDays, LocateFixed, Map as MapIcon, Navigation, RefreshCw, Search, Star } from "lucide-react";
 import MapView, { type TripSelection } from "./MapView";
 import PlannerView from "./PlannerView";
 
@@ -24,6 +24,8 @@ function groupStops(features: StopFeature[]): Stop[] { const grouped = new globa
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("now");
+  const [planMode, setPlanMode] = useState<"route" | "board">("route");
+  const [planFrom, setPlanFrom] = useState("Mein Standort");
   const [stops, setStops] = useState<Stop[]>([]);
   const [selectedName, setSelectedName] = useState(() => localStorage.getItem("mt-selected-stop") || "Hauptbahnhof");
   const [departures, setDepartures] = useState<Departure[]>([]);
@@ -63,12 +65,14 @@ export default function App() {
       <header className="topbar"><div><p className="eyebrow">Münster · live</p><h1>Wohin geht’s?</h1></div><button className="round" onClick={() => selected && loadDepartures(selected)} aria-label="Aktualisieren"><RefreshCw size={20}/></button></header>
       <div className="searchwrap"><div className="search"><Search size={20}/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Haltestelle suchen" autoComplete="off"/></div>{query && <div className="suggestions">{matches.length ? matches.map((stop) => <button key={stop.name} onClick={() => chooseStop(stop)}><strong>{cleanName(stop.name)}</strong><small>{stop.parts.length > 1 ? `${stop.parts.length} Steige` : ""}</small></button>) : <div className="empty">Keine Haltestelle gefunden</div>}</div>}</div>
       <button className="nearbyButton" onClick={findNearest}><LocateFixed size={16}/> Nächste Haltestelle finden</button>
+      <div className="planningActions"><button className="wideAction" onClick={() => {setPlanFrom(selected?.name || "Mein Standort");setPlanMode("board");setTab("plan");}}><CalendarDays size={18}/><span><strong>Spätere Abfahrten</strong><small>Datum & Uhrzeit wählen</small></span></button><button className="wideAction" onClick={() => {setPlanFrom(selected?.name || "Mein Standort");setPlanMode("route");setTab("plan");}}><ArrowLeftRight size={18}/><span><strong>Verbindung planen</strong><small>Von hier zu deinem Ziel</small></span></button></div>
       <section className="card nearby"><div className="cardhead"><div><span className="tiny"><Navigation size={13}/>Live-Abfahrten</span><h2>{selected ? cleanName(selected.name) : "Haltestelle"}</h2><p>{distance == null ? "Münster" : distance < 1 ? `${Math.round(distance * 1000)} m entfernt` : `${distance.toFixed(1)} km entfernt`}</p></div><button className="icon" aria-label="Favorit"><Star size={20}/></button></div>
       <div className="departures">{(loadingStops || loadingDepartures) && !departures.length && <div className="message">Live-Abfahrten werden geladen …</div>}{error && !departures.length && <div className="message error">{error}</div>}{!loadingDepartures && !error && !departures.length && <div className="message">In den nächsten zwei Stunden ist keine Abfahrt gemeldet.</div>}{departures.map((d, index) => { const timestamp = departureTime(d), delay = Math.round(Number(d.delay || 0) / 60), line = String(d.linientext || "Bus"); return <button className="departure" onClick={() => openDeparture(d)} key={`${d.fahrtbezeichner}-${d.sequenz}-${index}`}><span className="line" style={{ background: lineColor(line) }}>{line}</span><span className="copy"><strong>{d.richtungstext || "Richtung unbekannt"}</strong><span className={`meta ${delay > 0 ? "late" : delay < 0 ? "early" : ""}`}>{delay > 0 ? `+${delay} Min. später` : delay < 0 ? `${Math.abs(delay)} Min. früher` : "pünktlich"} · {clock(timestamp)}</span></span><span className="mins"><strong>{minutesUntil(timestamp)}</strong><small>min</small></span></button>; })}</div><p className="updated">{updatedAt ? `Stand ${updatedAt.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} · automatisch alle 20 Sekunden` : "Live-Daten der Stadtwerke Münster"}</p></section>
-      <button className="wideAction" onClick={() => setTab("plan")}><ArrowLeftRight size={18}/><span><strong>Verbindung planen</strong><small>Mit Live-Zeiten, Umstiegsrisiko & Statistik</small></span></button>
+
     </main>}
     {tab === "map" && <main className="mapApp"><MapView stops={stops} selectedTrip={selectedTrip} onSelectStop={chooseStopFromMap} onSelectTrip={chooseTrip} onClearTrip={clearTrip}/></main>}
-    {tab === "plan" && <PlannerView initialFrom="Mein Standort"/>}
-    <nav><button className={tab === "now" ? "active" : ""} onClick={() => setTab("now")}><BusFront size={20}/><span>Jetzt</span></button><button className={tab === "map" ? "active" : ""} onClick={() => setTab("map")}><MapIcon size={20}/><span>Karte</span></button><button className={tab === "plan" ? "active" : ""} onClick={() => setTab("plan")}><ArrowLeftRight size={20}/><span>Planen</span></button></nav>
+    {tab === "plan" && <PlannerView key={planMode+planFrom} initialFrom={planFrom} initialMode={planMode} stops={stops}/>}
+    <nav><button className={tab === "now" ? "active" : ""} onClick={() => setTab("now")}><BusFront size={20}/><span>Jetzt</span></button><button className={tab === "map" ? "active" : ""} onClick={() => setTab("map")}><MapIcon size={20}/><span>Karte</span></button><button className={tab === "plan" ? "active" : ""} onClick={() => {if(tab!=="plan"){setPlanFrom(selected?.name || "Mein Standort");setPlanMode("route");setTab("plan");}}}><ArrowLeftRight size={20}/><span>Planen</span></button></nav>
   </div>;
 }
+
