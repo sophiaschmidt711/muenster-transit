@@ -52,7 +52,11 @@ export default function MapView({ stops, selectedTrip, onSelectStop, onSelectTri
     if (!mapNode.current || mapRef.current) return;
     const map = L.map(mapNode.current, { zoomControl: false }).setView([51.9607, 7.6261], 12);
     L.control.zoom({ position: "bottomright" }).addTo(map);
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", { subdomains: "abcd", maxZoom: 20, attribution: "© OpenStreetMap · © CARTO" }).addTo(map);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxNativeZoom: 19, maxZoom: 20,
+      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
+    }).addTo(map);
+    map.getPane("tilePane")!.style.filter = "saturate(0.35) brightness(1.03)";
     vehicleLayer.current = L.layerGroup().addTo(map);
     stopLayer.current = L.layerGroup();
     routeLayer.current = L.layerGroup().addTo(map);
