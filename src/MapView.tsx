@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
+import { SlidersHorizontal } from "lucide-react";
 
 const API = "https://rest.busradar.conterra.de/prod";
 
@@ -39,6 +40,10 @@ export default function MapView({ stops, selectedTrip, onSelectStop, onSelectTri
   const routeLayer = useRef<L.LayerGroup | null>(null);
   const vehiclesRef = useRef<VehicleFeature[]>([]);
   const [vehicleCount, setVehicleCount] = useState(0);
+  const [activeLines, setActiveLines] = useState<string[]>([]);
+  const [lineFilter, setLineFilter] = useState("all");
+  const [colorMode, setColorMode] = useState<"line" | "delay">("line");
+  const [lateCount, setLateCount] = useState(0);
   const [mapError, setMapError] = useState("");
   const [routeStops, setRouteStops] = useState<RouteStop[]>([]);
   const [progressIndex, setProgressIndex] = useState(0);
@@ -78,7 +83,7 @@ export default function MapView({ stops, selectedTrip, onSelectStop, onSelectTri
       try {
         const response = await fetch(`${API}/fahrzeuge`, { cache: "no-store" }); if (!response.ok) throw new Error();
         const data = await response.json() as { features?: VehicleFeature[] }; if (cancelled) return;
-        vehiclesRef.current = data.features || []; setVehicleCount(vehiclesRef.current.length); setMapError(""); renderVehicles();
+        vehiclesRef.current = data.features || []; setVehicleCount(vehiclesRef.current.length); setActiveLines([...new Set(vehiclesRef.current.map(f => String(f.properties?.linientext || "Bus")))].sort((a,b)=>a.localeCompare(b,"de",{numeric:true}))); setLateCount(vehiclesRef.current.filter(f=>Number(f.properties?.delay)>300).length); setMapError(""); renderVehicles();
       } catch { if (!cancelled) setMapError("Die Live-Positionen sind gerade nicht verfügbar."); }
     }
     function renderVehicles() {
@@ -88,9 +93,13 @@ export default function MapView({ stops, selectedTrip, onSelectStop, onSelectTri
         const coords = feature.geometry?.coordinates, p = feature.properties || {}, tripId = String(p.fahrtbezeichner || "");
         if (!coords || !tripId || (selectedTrip && tripId !== selectedTrip.id)) return;
         const line = String(p.linientext || "Bus"), point: [number, number] = [coords[1], coords[0]];
-        const icon = L.divIcon({ className: "", html: `<div class="mapBus${selectedTrip ? " selected" : ""}" style="background:${color(line)}">${line}</div>`, iconSize: [38, 32], iconAnchor: [19, 16] });
+        if (!selectedTrip && lineFilter !== "all" && line !== lineFilter) return;
+        const delay = p.delay == null || p.delay === "" ? NaN : Number(p.delay);
+        const markerColor = selectedTrip || colorMode === "line" ? color(line) : !Number.isFinite(delay) ? "#807b87" : delay > 300 || delay < -120 ? "#b94c49" : delay > 120 ? "#b3772c" : "#2f9a70";
+        const label = document.createElement("div"); label.className = "mapBus" + (selectedTrip ? " selected" : ""); label.style.background = markerColor; label.textContent = line;
+        const icon = L.divIcon({ className: "", html: label, iconSize: [38, 32], iconAnchor: [19, 16] });
         const marker = L.marker(point, { icon }).addTo(layer);
-        marker.bindTooltip(`Linie ${line} · ${p.richtungstext || ""}`, { direction: "top", offset: [0, -12] });
+        const tip = document.createElement("span"); tip.textContent = `Linie ${line} · ${p.richtungstext || ""}` + (Number.isFinite(delay) ? ` · ${delay > 0 ? "+" : ""}${Math.round(delay / 60)} Min.` : " · keine Echtzeit"); marker.bindTooltip(tip, { direction: "top", offset: [0, -12] });
         marker.on("click", () => onSelectTrip({ id: tripId, line, direction: p.richtungstext || "Richtung unbekannt" }));
         bounds.push(point);
       });
@@ -98,7 +107,7 @@ export default function MapView({ stops, selectedTrip, onSelectStop, onSelectTri
     }
     loadVehicles(); const timer = window.setInterval(loadVehicles, 20000);
     return () => { cancelled = true; window.clearInterval(timer); };
-  }, [selectedTrip, onSelectTrip]);
+  }, [selectedTrip, onSelectTrip, lineFilter, colorMode]);
 
   useEffect(() => {
     const map = mapRef.current, layer = routeLayer.current; if (!map || !layer) return;
@@ -149,19 +158,20 @@ export default function MapView({ stops, selectedTrip, onSelectStop, onSelectTri
     navigator.geolocation.getCurrentPosition(({ coords }) => { const point: [number, number] = [coords.latitude, coords.longitude]; map.setView(point, 15); L.circleMarker(point, { radius: 7, color: "#fff", weight: 3, fillColor: "#1686ff", fillOpacity: 1 }).addTo(map); }, () => setMapError("Standort nicht freigegeben."), { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
   }
 
-  const currentStopIndex = routeStops.reduce((best, stop, i) => Math.abs(stop.routeIndex - progressIndex) < Math.abs(routeStops[best]?.routeIndex - progressIndex || Infinity) ? i : best, 0);
+  const currentStopIndex = routeStops.reduce((best, stop, i) => Math.abs(stop.routeIndex - progressIndex) < Math.abs((routeStops[best]?.routeIndex ?? Infinity) - progressIndex) ? i : best, 0);
 
   return <section className="mapCard">
     <div className="mapHeader"><div><p className="eyebrow">Münster · live</p><h1>{selectedTrip ? `Linie ${selectedTrip.line}` : "Live-Karte"}</h1><p>{selectedTrip ? `Richtung ${selectedTrip.direction}` : `${vehicleCount} Busse live · Haltestellen ab Zoom 14`}</p></div><button className="round" onClick={locate} aria-label="Zu meinem Standort"><span className="locateDot">◎</span></button></div>
     {selectedTrip && <button className="mapReset" onClick={onClearTrip}>← Alle Busse anzeigen</button>}
+    {!selectedTrip && <details className="mapControls"><summary><SlidersHorizontal size={17}/> Kartenfilter <span>{lineFilter !== "all" ? "Linie "+lineFilter : colorMode === "delay" ? "Verspätung" : "Alle Linien"}</span></summary><div className="mapControlsBody"><label>Linie<select value={lineFilter} onChange={e=>setLineFilter(e.target.value)}><option value="all">Alle Linien</option>{[...new Set([...activeLines,...(lineFilter==="all"?[]:[lineFilter])])].map(line=><option key={line}>{line}</option>)}</select></label><div className="mapColorMode"><span>Farbe nach</span><button aria-pressed={colorMode==="line"} className={colorMode==="line"?"active":""} onClick={()=>setColorMode("line")}>Linie</button><button aria-pressed={colorMode==="delay"} className={colorMode==="delay"?"active":""} onClick={()=>setColorMode("delay")}>Verspätung</button></div><p>{vehicleCount} aktive Fahrzeuge im Feed · {lateCount} mit mehr als 5 Min. Verspätung</p></div></details>}
     <div ref={mapNode} className="mapCanvas" />
-    <div className="mapLegend">{selectedTrip ? <><span><i className="legendPast"/> gefahren</span><span><i className="legendFuture" style={{ background: color(selectedTrip.line) }}/> kommt noch</span></> : <span>Bus oder Haltestelle antippen</span>}{mapError && <span className="mapError">{mapError}</span>}</div>
+    <div className="mapLegend">{selectedTrip ? <><span><i className="legendPast"/> gefahren</span><span><i className="legendFuture" style={{ background: color(selectedTrip.line) }}/> kommt noch</span></> : <>{colorMode === "delay" ? <><span><i style={{background:"#2f9a70"}}/> ±2 Min.</span><span><i style={{background:"#b3772c"}}/> +2–5 Min.</span><span><i style={{background:"#b94c49"}}/> stark abweichend</span><span><i style={{background:"#807b87"}}/> keine Angabe</span></> : <span>Bus oder Haltestelle antippen</span>}</>}{mapError && <span className="mapError">{mapError}</span>}</div>
     {selectedTrip && routeStops.length > 0 && <div className="tripTimeline">
       <div className="timelineHead"><div><p className="eyebrow neutral">Fahrtverlauf</p><h2>Linie {selectedTrip.line}</h2></div><span>{routeStops.length} Haltestellen</span></div>
-      <p className="timelineHint">Voraussichtliche Zeiten inklusive aktueller Verspätung.</p>
+      <p className="timelineHint">Geschätzter Verlauf aus Busposition und Routenlänge. Haltezeiten können abweichen.</p>
       <div className="timelineStops">{routeStops.map((stop, i) => {
         const status = i < currentStopIndex ? "past" : i === currentStopIndex ? "current" : "upcoming";
-        const label = status === "past" ? "vorbei" : status === "current" ? "gerade hier" : time(stop.predictedTime);
+        const label = status === "past" ? "vorbei" : status === "current" ? "geschätzt hier" : time(stop.predictedTime);
         return <button className={`timelineStop ${status}`} key={`${stop.name}-${i}`} onClick={() => onSelectStop(stop.name)}>
           <span className="timelineDot"/><span className="timelineName">{stop.name}</span><span className="timelineState">{label}</span>
         </button>;
@@ -169,3 +179,4 @@ export default function MapView({ stops, selectedTrip, onSelectStop, onSelectTri
     </div>}
   </section>;
 }
+
