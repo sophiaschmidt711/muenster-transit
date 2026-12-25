@@ -59,3 +59,12 @@ npm run dev
 ```bash
 npm run build
 ```
+
+## Erweiterung: Fahrplanung (Prototyp)
+
+- Abfahrtsmonitor mit Datum und Uhrzeit, Verbindungen ab gewünschter Abfahrtszeit oder bis zur gewünschten Ankunftszeit.
+- Auswahl lokaler Haltestellen, Suche ab dem Geräte-Standort, aufklappbare Fahrtverläufe und Zwischenhalte.
+- Live-Karte: optionale Linienfilter, Farbe nach aktueller Verspätung, kompakte Netzkennzahlen.
+- Planung über [Transitous/MOTIS](https://transitous.org/api/), lokale Live-Abfahrten und Fahrzeuge weiterhin über Busradar. Fahrplan und Echtzeit werden getrennt angezeigt. Haltestellen werden bei der Planung über Koordinaten aufgelöst; die konkreten Haltestellen/Steige kommen aus dem Planungsdienst.
+- Datenquellen: [Transitous](https://transitous.org/sources/), [OpenStreetMap](https://www.openstreetmap.org/copyright), Stadtwerke Münster/Busradar.
+- Die Transitous-Anbindung bleibt bis zur Entscheidung über eine passende Open-Source-Lizenz ein Testprototyp. Keine regelmäßigen Routing-Abfragen, nur Suchanfragen auf Nutzeraktion.
